@@ -169,7 +169,7 @@ def get_connection(request: Request) -> Generator[sqlite3.Connection, None, None
         connection.close()
 
 
-Database = Annotated[sqlite3.Connection, Depends(get_connection)]
+Database = Annotated[sqlite3.Connection, Depends(get_connection, scope="function")]
 SessionToken = Annotated[str | None, Security(session_cookie)]
 
 

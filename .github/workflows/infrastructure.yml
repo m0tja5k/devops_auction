@@ -29,6 +29,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils
       - name: Check failed guest startup handling
         run: python -m unittest discover -s infra/tests -p 'test_*.py'
+      - name: Build a disposable infrastructure candidate
+        run: make container-build
       - name: Enable hardware virtualization for the current runner
         run: |
           if [ -e /dev/kvm ]; then
@@ -43,6 +45,8 @@ jobs:
             sudo chmod 0660 /dev/kvm
           fi
       - name: Configure two disposable Debian hosts and repair drift
+        env:
+          INFRA_CANDIDATE_REVISION: ${{ github.sha }}
         run: python infra/tests/rehearsal.py
       - name: Save verification results
         if: always()
