@@ -18,16 +18,6 @@
     - deploy.py
     - release_check.py
 
-- name: Configure isolated application environment
-  ansible.builtin.template:
-    src: application.env.j2
-    dest: "{{ environment_root }}/staging.env"
-    owner: "{{ deploy_user }}"
-    group: "{{ deploy_user }}"
-    mode: '0600'
-  no_log: true
-  diff: false
-
 - name: Inspect accepted release state
   ansible.builtin.stat:
     path: "{{ environment_root }}/state.json"
@@ -45,6 +35,10 @@
       {{ application_revision
       if not application_state.stat.exists or application_upgrade | bool
       else (application_state_content.content | b64decode | from_json).current.sha }}
+    application_target_repository: >-
+      {{ application_repository if application_upgrade | bool
+      else (application_bootstrap_repository if not application_state.stat.exists
+      else (application_state_content.content | b64decode | from_json).current.image.split('@')[0]) }}
 
 - name: Read the active release configuration
   ansible.builtin.slurp:
@@ -55,26 +49,67 @@
   when: application_state.stat.exists
   no_log: true
 
-# The delivery program validates the image revision, migrates a database copy
-# and accepts a real sale before committing the new release state.
-- name: Deploy when the revision or active configuration differs
-  ansible.builtin.command:
-    argv:
-      - python3
-      - /opt/auction-delivery/deploy.py
-      - deploy
-      - --root
-      - "{{ environment_root }}"
-      - --tag
-      - "sha-{{ application_target_revision }}"
-  become: true
-  become_user: "{{ deploy_user }}"
-  when: >-
-    not application_state.stat.exists or
-    (application_state_content.content | b64decode | from_json).current.sha != application_target_revision or
-    (application_active_config.content | b64decode) != lookup('ansible.builtin.template', 'application.env.j2')
-  changed_when: true
+- name: Determine whether the release or runtime configuration requires acceptance
+  ansible.builtin.set_fact:
+    application_deploy_needed: >-
+      {{ not application_state.stat.exists or
+      (application_state_content.content | b64decode | from_json).current.sha != application_target_revision or
+      ((application_active_config.content | b64decode).splitlines()
+      | reject('match', '^IMAGE_REPOSITORY=') | list) !=
+      (lookup('ansible.builtin.template', 'application.env.j2').splitlines()
+      | reject('match', '^IMAGE_REPOSITORY=') | list) }}
   no_log: true
+
+- name: Configure the repository for future delivery
+  ansible.builtin.template:
+    src: application.env.j2
+    dest: "{{ environment_root }}/staging.env"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: '0600'
+  no_log: true
+  diff: false
+
+# Initial installation and runtime changes use a known available repository.
+# A future registry does not need to contain older accepted image tags.
+- name: Accept the requested release or runtime configuration
+  when: application_deploy_needed
+  no_log: true
+  block:
+    - name: Configure the repository containing the requested image
+      ansible.builtin.template:
+        src: application.env.j2
+        dest: "{{ environment_root }}/staging.env"
+        owner: "{{ deploy_user }}"
+        group: "{{ deploy_user }}"
+        mode: '0600'
+      vars:
+        application_config_repository: "{{ application_target_repository }}"
+      diff: false
+
+    - name: Deploy and accept the requested image
+      ansible.builtin.command:
+        argv:
+          - python3
+          - /opt/auction-delivery/deploy.py
+          - deploy
+          - --root
+          - "{{ environment_root }}"
+          - --tag
+          - "sha-{{ application_target_revision }}"
+      become: true
+      become_user: "{{ deploy_user }}"
+      changed_when: true
+
+  always:
+    - name: Restore the repository for future delivery
+      ansible.builtin.template:
+        src: application.env.j2
+        dest: "{{ environment_root }}/staging.env"
+        owner: "{{ deploy_user }}"
+        group: "{{ deploy_user }}"
+        mode: '0600'
+      diff: false
 
 - name: Obtain accepted container name
   ansible.builtin.slurp:

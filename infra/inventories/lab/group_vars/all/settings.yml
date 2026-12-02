@@ -12,7 +12,8 @@ firewall_ssh_sources:
 monitoring_source: 10.0.2.7/32
 node_exporter_address: "{{ ansible_host }}"
 docker_daemon_overrides: {}
-application_repository: ghcr.io/nopopjustrap/devops_auction
+application_repository: ghcr.io/m0tja5k/devops_auction
+application_bootstrap_repository: ghcr.io/nopopjustrap/devops_auction
 application_revision: 1754b33b41b21ad0dca90a80ec4ef547ddb50c27
 application_upgrade: false
 application_port: 18000

@@ -1,13 +1,16 @@
 """Apply the real playbook to two disposable Debian hosts and repair drift."""
 
+import contextlib
 import json
 import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
+import urllib.request
 import uuid
 from pathlib import Path
 
@@ -59,6 +62,8 @@ def main():
     REPORTS.mkdir(parents=True, exist_ok=True)
     results = {}
     machines = []
+    registry = "auction-infra-" + uuid.uuid4().hex[:10]
+    registry_tag = None
     acceleration = "kvm" if os.access("/dev/kvm", os.W_OK) else "tcg"
     print(f"Virtualization: {acceleration}", flush=True)
     cloud_url = "https://cloud.debian.org/images/cloud/bookworm/latest/"
@@ -81,6 +86,41 @@ def main():
         }
         (work / "overrides.json").write_text(json.dumps(overrides))
         try:
+            revision = os.getenv("INFRA_CANDIDATE_REVISION") or run("git", "rev-parse", "HEAD")
+            if not re.fullmatch(r"[0-9a-f]{40}", revision) or revision != run("git", "rev-parse", "HEAD"):
+                raise RuntimeError("Infrastructure candidate must match the checkout")
+            candidate = "auction-service:" + revision
+            labels = json.loads(run("docker", "inspect", "--format", "{{json .Config.Labels}}", candidate))
+            if labels.get("org.opencontainers.image.revision") != revision:
+                raise RuntimeError("Infrastructure candidate revision label mismatch")
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                registry_port = listener.getsockname()[1]
+            run("docker", "run", "-d", "--name", registry,
+                "-p", f"127.0.0.1:{registry_port}:5000", "registry:2.8.3")
+            for attempt in range(30):
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{registry_port}/v2/", timeout=2) as response:
+                        if response.status == 200:
+                            break
+                except OSError:
+                    if attempt == 29:
+                        raise
+                    time.sleep(1)
+            registry_tag = f"127.0.0.1:{registry_port}/auction:sha-{revision}"
+            run("docker", "tag", candidate, registry_tag)
+            run("docker", "push", registry_tag)
+            # QEMU exposes the runner's loopback at 10.0.2.2. This registry is
+            # disposable and isolated; production registry TLS is unchanged.
+            guest_repository = f"10.0.2.2:{registry_port}/auction"
+            overrides.update({
+                "application_repository": guest_repository,
+                "application_bootstrap_repository": guest_repository,
+                "application_revision": revision,
+                "docker_daemon_overrides": {"insecure-registries": [f"10.0.2.2:{registry_port}"]},
+            })
+            (work / "overrides.json").write_text(json.dumps(overrides))
+            results["candidate_revision"] = revision
             base = work / cloud_name
             run("curl", "--fail", "--location", "--retry", "3", "-o", str(base), cloud_url + cloud_name)
             checksum_text = run("curl", "--fail", "--location", "--retry", "3", cloud_url + "SHA512SUMS")
@@ -200,6 +240,14 @@ def main():
                 ).stdout)["current"]
                 for environment in ("test", "staging")
             }
+            # Future releases can move to another namespace without copying
+            # the already accepted image tags into that namespace.
+            overrides["application_repository"] = "ghcr.io/m0tja5k/devops_auction"
+            (work / "overrides.json").write_text(json.dumps(overrides))
+            apply("prepare-registry")
+            registry_repeat = apply("repeat-registry")
+            if any(host["changed"] for host in registry_repeat.values()):
+                raise RuntimeError("A future registry is not idempotent")
             # A bootstrap pin must not roll back a release accepted by CD.
             # The nonexistent revision makes an unintended deployment fail.
             overrides["application_revision"] = "0" * 40
@@ -214,8 +262,17 @@ def main():
                 ).stdout)["current"]
                 if current != release:
                     raise RuntimeError(f"Accepted release was replaced: {environment}")
-            del overrides["application_revision"]
+            overrides["application_revision"] = revision
+            overrides["application_session_hours"] = 9
             (work / "overrides.json").write_text(json.dumps(overrides))
+            apply("change-runtime")
+            for environment in ("test", "staging"):
+                changed = json.loads(ssh(environment, "sudo", "-n", "cat", f"/opt/auction-{environment}/state.json").stdout)["current"]
+                if changed["sha"] != revision or changed["id"] == accepted[environment]["id"]:
+                    raise RuntimeError("Runtime configuration was not accepted at the same revision")
+            del overrides["application_session_hours"]
+            (work / "overrides.json").write_text(json.dumps(overrides))
+            apply("restore-runtime")
             state = json.loads(ssh("test", "sudo", "-n", "cat", "/opt/auction-test/state.json").stdout)
             ssh("test", "sudo", "-n", "sh", "-c",
                 "printf 'ENVIRONMENT=broken\\n' > /etc/auction/environment; chmod 777 /opt/auction-test")
@@ -242,6 +299,11 @@ def main():
                     process.kill()
                     process.wait(timeout=5)
                 console.close()
+            with contextlib.suppress(subprocess.SubprocessError):
+                run("docker", "rm", "-f", registry)
+            if registry_tag:
+                with contextlib.suppress(subprocess.SubprocessError):
+                    run("docker", "image", "rm", registry_tag)
 
 
 if __name__ == "__main__":
