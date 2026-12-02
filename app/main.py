@@ -6,7 +6,7 @@ from collections.abc import Generator
 from contextlib import asynccontextmanager
 from html import escape
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Query, Request, Response, Security, status
 from fastapi.encoders import jsonable_encoder
@@ -14,13 +14,21 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import APIKeyCookie
 from fastapi.staticfiles import StaticFiles
+from prometheus_client import CONTENT_TYPE_LATEST
 
 from app import auth, services
 from app.db import connect, database_path_from_env, init_db
 from app.migrate import check_schema
+from app.observability import (
+    ApplicationMetrics,
+    RequestTelemetry,
+    configure_logger,
+    database_failure_reason,
+)
 from app.schemas import (
     AuctionCreate,
     AuctionOut,
+    AuctionPage,
     AuthCredentials,
     AuthStatusOut,
     LotCreate,
@@ -71,6 +79,7 @@ def _boolean_from_env(name: str, default: bool) -> bool:
 
 def create_app(database_path: str | None = None) -> FastAPI:
     selected_database_path = database_path or database_path_from_env()
+    logger = configure_logger()
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -82,7 +91,11 @@ def create_app(database_path: str | None = None) -> FastAPI:
             check_schema(connection)
         finally:
             connection.close()
-        yield
+        logger.info("application_start", extra={"event": "application_start"})
+        try:
+            yield
+        finally:
+            logger.info("application_stop", extra={"event": "application_stop"})
 
     application = FastAPI(
         title=os.getenv("APP_NAME") or "Auction Service",
@@ -96,6 +109,10 @@ def create_app(database_path: str | None = None) -> FastAPI:
     application.state.database_path = selected_database_path
     application.state.session_ttl_hours = _positive_int_from_env("SESSION_TTL_HOURS", 8)
     application.state.cookie_secure = _boolean_from_env("COOKIE_SECURE", False)
+    application.state.metrics = ApplicationMetrics(selected_database_path)
+    application.add_middleware(
+        RequestTelemetry, metrics=application.state.metrics, logger=logger
+    )
     application.mount(
         "/static",
         StaticFiles(directory=STATIC_DIRECTORY),
@@ -140,8 +157,12 @@ def create_app(database_path: str | None = None) -> FastAPI:
 
     @application.exception_handler(sqlite3.Error)
     async def handle_database_error(
-        _request: Request, _error: sqlite3.Error
+        request: Request, _error: sqlite3.Error
     ) -> JSONResponse:
+        reason = database_failure_reason(request.app.state.database_path)
+        request.state.failure_reason = (
+            reason if reason != "none" else "schema_or_sqlite"
+        )
         return JSONResponse(
             status_code=503,
             content={
@@ -181,6 +202,13 @@ CurrentUser = Annotated[dict[str, Any], Depends(get_current_user)]
 
 
 def register_routes(application: FastAPI) -> None:
+    @application.get("/metrics", include_in_schema=False)
+    def metrics(request: Request) -> Response:
+        return Response(
+            content=request.app.state.metrics.render(),
+            headers={"Content-Type": CONTENT_TYPE_LATEST},
+        )
+
     @application.get("/version", tags=["service"])
     def version() -> dict[str, str]:
         return release_version()
@@ -345,6 +373,18 @@ def register_routes(application: FastAPI) -> None:
         _user: CurrentUser,
     ) -> dict[str, Any]:
         return services.create_auction(database, data)
+
+    @application.get("/api/v1/auctions", response_model=AuctionPage, tags=["auctions"])
+    def list_auctions(
+        database: Database,
+        _user: CurrentUser,
+        auction_status: Annotated[
+            Literal["DRAFT", "OPEN", "CLOSED"] | None, Query(alias="status")
+        ] = None,
+        limit: Annotated[int, Query(ge=1, le=100)] = 20,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ) -> dict[str, Any]:
+        return services.list_auctions(database, auction_status, limit, offset)
 
     @application.get(
         "/api/v1/auctions/{auction_id}",

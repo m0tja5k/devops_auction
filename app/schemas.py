@@ -78,6 +78,13 @@ class AuctionOut(AuctionCreate):
     created_at: datetime
 
 
+class AuctionPage(ApiModel):
+    items: list[AuctionOut]
+    total: int
+    limit: int
+    offset: int
+
+
 class LotCreate(ApiModel):
     seller_id: int = Field(gt=0)
     title: str = Field(min_length=2, max_length=150)

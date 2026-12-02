@@ -12,5 +12,6 @@
   "FR-11": [],
   "FR-12": ["tests/test_api.py::test_validation_conflicts_and_health", "tests/test_lr3_api.py::test_lost_database_is_not_ready", "tests/test_lr3_api.py::test_missing_table_is_not_ready"],
   "FR-13": ["tests/test_auth_and_ui.py::test_password_is_hashed_and_auth_is_described_in_openapi", "tests/test_api.py::test_list_auction_lots"],
-  "FR-14": ["tests/test_lr3_api.py::test_commission_sale_report_and_snapshot", "tests/test_lr3_api.py::test_sale_at_starting_price_and_rate_boundaries"]
+  "FR-14": ["tests/test_lr3_api.py::test_commission_sale_report_and_snapshot", "tests/test_lr3_api.py::test_sale_at_starting_price_and_rate_boundaries"],
+  "FR-15": ["tests/test_auction_list.py::test_list_filters_status_and_paginates", "tests/test_auction_list.py::test_list_requires_operator"]
 }

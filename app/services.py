@@ -132,6 +132,25 @@ def create_auction(
     return get_auction(connection, cursor.lastrowid)
 
 
+def list_auctions(
+    connection: sqlite3.Connection, auction_status: str | None, limit: int, offset: int
+) -> dict[str, Any]:
+    total = connection.execute(
+        "SELECT COUNT(*) FROM auctions WHERE (? IS NULL OR status = ?)",
+        (auction_status, auction_status),
+    ).fetchone()[0]
+    rows = connection.execute(
+        "SELECT * FROM auctions WHERE (? IS NULL OR status = ?) ORDER BY id DESC LIMIT ? OFFSET ?",
+        (auction_status, auction_status, limit, offset),
+    ).fetchall()
+    return {
+        "items": [dict(row) for row in rows],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
 def get_auction(
     connection: sqlite3.Connection, auction_id: int | None
 ) -> dict[str, Any]:

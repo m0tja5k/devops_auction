@@ -113,6 +113,33 @@
         <section class="dashboard">
           <article class="card card--wide">
             <div class="card-heading">
+              <div>
+                <h2>Список аукционов</h2>
+                <p>Найдите аукционы по статусу и посмотрите их номера.</p>
+              </div>
+            </div>
+            <form id="auction-list-form" class="compact-form">
+              <div class="field-row">
+                <label>Статус
+                  <select name="status">
+                    <option value="">Все</option>
+                    <option value="DRAFT">Черновики</option>
+                    <option value="OPEN">Открытые</option>
+                    <option value="CLOSED">Закрытые</option>
+                  </select>
+                </label>
+                <label>На странице
+                  <input name="limit" type="number" min="1" max="100" value="20" required>
+                </label>
+                <label>Пропустить
+                  <input name="offset" type="number" min="0" value="0" required>
+                </label>
+              </div>
+              <button class="button button--primary" type="submit">Найти аукционы</button>
+            </form>
+          </article>
+          <article class="card card--wide">
+            <div class="card-heading">
               <span class="step-number">01</span>
               <div>
                 <h2>Участники</h2>

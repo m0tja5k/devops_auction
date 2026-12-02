@@ -4,6 +4,7 @@ import argparse
 import http.cookiejar
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 import uuid
@@ -21,6 +22,14 @@ class HTTPClient:
         self.opener = urllib.request.build_opener(
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
         )
+
+    def text(self, path):
+        try:
+            with self.opener.open(self.base_url + path, timeout=10) as response:
+                require(response.status == 200, "Metrics HTTP check failed")
+                return response.read().decode("utf-8")
+        except (OSError, ValueError):
+            raise ReleaseError("Metrics HTTP check failed") from None
 
     def request(self, method, path, data=None, expected=200):
         request = urllib.request.Request(
@@ -45,6 +54,38 @@ class HTTPClient:
 def require(condition, message):
     if not condition:
         raise ReleaseError(message)
+
+
+def verify_observability(client, version, auction_id):
+    # Older accepted images remain valid rollback targets. New versions must
+    # satisfy the extended contract, including real exposition data.
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version)
+    require(match is not None, "Invalid application version")
+    if tuple(map(int, match.groups())) < (0, 4, 0):
+        return False
+    page = client.request("GET", "/api/v1/auctions?status=CLOSED&limit=100")
+    require(
+        any(
+            item["id"] == auction_id and item["status"] == "CLOSED"
+            for item in page["items"]
+        ),
+        "Closed auction missing from filtered list",
+    )
+    text = client.text("/metrics")
+    for metric, minimum in (
+        ("auction_database_ready", 1),
+        ("auction_sold_lots", 1),
+        ("auction_http_requests_total", 1),
+        ("auction_http_request_duration_seconds_count", 1),
+    ):
+        values = re.findall(
+            r"^" + metric + r"(?:\{[^\n]*\})? ([0-9.eE+\-]+)$", text, re.MULTILINE
+        )
+        require(
+            bool(values) and sum(map(float, values)) >= minimum,
+            "Metrics check failed: " + metric,
+        )
+    return True
 
 
 def verify(client, revision, username, password):
@@ -114,11 +155,13 @@ def verify(client, revision, username, password):
         ):
             require(Decimal(report[key]) == Decimal(expected), f"Wrong report {key}")
         client.request("POST", f"/api/v1/auctions/{auction['id']}/close")
+        observed = verify_observability(client, version["version"], auction["id"])
         return {
             "status": "accepted",
             **version,
             "auction_id": auction["id"],
             "scenario": "login -> auction -> lot -> sale -> commission report -> close",
+            "observability_checked": observed,
         }
     finally:
         client.request("POST", "/api/v1/auth/logout", expected=204)
