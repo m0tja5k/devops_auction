@@ -25,3 +25,5 @@
   roles:
     - baseline
     - application
+    - role: monitoring
+      when: environment_name in ['test', 'staging']

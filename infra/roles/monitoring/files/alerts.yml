@@ -1,0 +1,47 @@
+groups:
+  - name: auction
+    rules:
+      - alert: AuctionUnavailable
+        expr: up{job="auction-app"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Application endpoint unavailable on {{ $labels.host }}'
+          runbook: docs/lr8-runbook.md
+      - alert: AuctionDatabaseUnavailable
+        expr: auction_database_ready == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Database unavailable on {{ $labels.host }}'
+          runbook: docs/lr8-runbook.md
+      - alert: AuctionTelemetryStale
+        expr: time() - timestamp(up{job="auction-app"}) > 45
+        for: 15s
+        labels:
+          severity: warning
+        annotations:
+          summary: 'No fresh application samples from {{ $labels.host }}'
+      - alert: AuctionTelemetryMissing
+        expr: absent(up{job="auction-app",environment="test"}) or absent(up{job="auction-app",environment="staging"})
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Application telemetry is missing
+      - alert: NodeUnavailable
+        expr: up{job="node"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Node exporter unavailable on {{ $labels.host }}'
+      - alert: NodeDiskLow
+        expr: node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs",mountpoint="/"} / node_filesystem_size_bytes < 0.15
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Root filesystem has less than 15 percent free on {{ $labels.host }}'
