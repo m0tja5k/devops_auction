@@ -11,7 +11,7 @@ APP_STOPPED ?= 0
 setup:
 	PYTHON="$(PYTHON)" sh scripts/setup.sh
 run:
-	$(VENV)/bin/uvicorn app.main:app --reload
+	$(VENV)/bin/uvicorn app.main:app --reload --no-access-log --log-config app/logging.json
 migrate:
 	$(VENV_PYTHON) -m app.migrate
 backup:

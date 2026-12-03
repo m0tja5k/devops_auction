@@ -1,0 +1,133 @@
+---
+- name: Create monitoring configuration directories
+  ansible.builtin.file:
+    path: "{{ monitoring_root }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop:
+    - ''
+    - .candidate
+    - prometheus
+
+- name: Render candidate Prometheus configuration
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: "{{ monitoring_root }}/.candidate/prometheus.yml"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Stage alert rules
+  ansible.builtin.copy:
+    src: alerts.yml
+    dest: "{{ monitoring_root }}/.candidate/alerts.yml"
+    owner: root
+    group: root
+    mode: '0644'
+  when: monitoring_server
+
+- name: Check Prometheus candidate before activation
+  ansible.builtin.command:
+    argv: >-
+      {{ ['docker', 'run', '--rm', '--network', 'none', '--read-only',
+          '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
+          '-v', monitoring_root ~ '/.candidate:/etc/prometheus:ro',
+          '--entrypoint', '/bin/promtool', monitoring_prometheus_image,
+          'check', 'config'] + ([] if monitoring_server else ['--agent'])
+          + ['/etc/prometheus/prometheus.yml'] }}
+  changed_when: false
+
+- name: Stage alert timing tests
+  ansible.builtin.copy:
+    src: alerts.test.yml
+    dest: "{{ monitoring_root }}/.candidate/alerts.test.yml"
+    owner: root
+    group: root
+    mode: '0644'
+  when: monitoring_server
+
+- name: Verify alert activation and recovery
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --network
+      - none
+      - --read-only
+      - --tmpfs
+      - /tmp:rw,noexec,nosuid,size=32m
+      - --cap-drop
+      - ALL
+      - --security-opt
+      - no-new-privileges:true
+      - -v
+      - "{{ monitoring_root }}/.candidate:/etc/prometheus:ro"
+      - --entrypoint
+      - /bin/promtool
+      - "{{ monitoring_prometheus_image }}"
+      - test
+      - rules
+      - /etc/prometheus/alerts.test.yml
+  changed_when: false
+  when: monitoring_server
+
+- name: Render candidate compose configuration
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ monitoring_root }}/.candidate/compose.yml"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Validate compose candidate before activation
+  ansible.builtin.command:
+    argv: [docker, compose, -f, "{{ monitoring_root }}/.candidate/compose.yml", config, --quiet]
+  changed_when: false
+
+- name: Activate validated Prometheus configuration
+  ansible.builtin.copy:
+    src: "{{ monitoring_root }}/.candidate/{{ item }}"
+    dest: "{{ monitoring_root }}/prometheus/{{ item }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0644'
+  loop: "{{ ['prometheus.yml', 'alerts.yml'] if monitoring_server else ['prometheus.yml'] }}"
+  notify: Restart monitoring stack
+
+- name: Activate validated compose configuration
+  ansible.builtin.copy:
+    src: "{{ monitoring_root }}/.candidate/compose.yml"
+    dest: "{{ monitoring_root }}/compose.yml"
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart monitoring stack
+
+- name: Provision Grafana on the monitoring server
+  ansible.builtin.include_tasks: grafana.yml
+  when: monitoring_server
+
+- name: Start monitoring containers
+  ansible.builtin.command:
+    argv: [docker, compose, -f, "{{ monitoring_root }}/compose.yml", up, -d, --wait, --wait-timeout, '180']
+  register: monitoring_compose
+  changed_when: >-
+    'Started' in monitoring_compose.stderr or 'Created' in monitoring_compose.stderr or
+    'Recreated' in monitoring_compose.stderr
+
+- name: Apply changed monitoring configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Verify monitoring HTTP endpoint
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ 9090 if monitoring_server else 9091 }}/-/ready"
+    status_code: 200
+  register: monitoring_http
+  retries: 20
+  delay: 3
+  until: monitoring_http.status == 200

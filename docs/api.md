@@ -24,6 +24,7 @@
 | `POST /api/v1/buyers` | сессия | создать покупателя |
 | `GET /api/v1/buyers/{id}` | сессия | получить покупателя |
 | `POST /api/v1/auctions` | сессия | создать аукцион |
+| `GET /api/v1/auctions` | сессия | список: status=DRAFT/OPEN/CLOSED, limit=1..100, offset≥0 |
 | `GET /api/v1/auctions/{id}` | сессия | получить аукцион |
 | `POST /api/v1/auctions/{id}/lots` | сессия | добавить лот |
 | `GET /api/v1/auctions/{id}/lots` | сессия | получить лоты аукциона |
@@ -182,3 +183,14 @@ rm /tmp/auction-cookies.txt
 Validation errors не возвращают введённый пароль.
 `/ready` проверяет актуальную ревизию и наличие прикладной схемы; потеря файла
 или таблицы даёт 503.
+## Наблюдаемость
+
+`GET /metrics` отдаёт текстовый формат Prometheus без аутентификации. Доступ
+к HTTP приложения на ВМ ограничен loopback; метрики забирает локальный сборщик.
+Показатели: auction_http_requests_total, auction_http_errors_total,
+auction_http_request_duration_seconds, auction_database_ready,
+auction_database_problem, auction_sold_lots, auction_open_auctions,
+auction_app_info и стандартные process_*.
+
+Каждый HTTP-ответ содержит созданный сервером `X-Request-ID`. Он связывает
+ответ с JSON-событием в журнале; входной идентификатор клиента не используется.

@@ -20,12 +20,18 @@ class ClientAdapter:
             raise ReleaseError(f"{path}: HTTP {response.status_code}")
         return response.json() if response.content else None
 
+    def text(self, path):
+        response = self.client.get(path)
+        if response.status_code != 200:
+            raise ReleaseError("Metrics HTTP check failed")
+        return response.text
+
 
 def test_version_is_public_and_not_runtime_override(raw_client, monkeypatch):
     monkeypatch.setenv("VCS_REF", "fake-revision")
     response = raw_client.get("/version")
     assert response.status_code == 200
-    assert response.json() == {"version": "0.3.2", "revision": "development"}
+    assert response.json() == {"version": "0.4.0", "revision": "development"}
 
 
 def test_baked_revision(monkeypatch, tmp_path):
@@ -39,6 +45,30 @@ def test_release_acceptance_performs_sale(client):
     result = verify(ClientAdapter(client), "development", "operator", "student123")
     assert result["status"] == "accepted"
     assert result["auction_id"] > 0
+    assert result["observability_checked"] is True
+
+
+def test_legacy_release_can_be_accepted_without_new_endpoints(client, monkeypatch):
+    original = client.request
+
+    def legacy(method, path, **kwargs):
+        response = original(method, path, **kwargs)
+        if path == "/version":
+            return __import__("httpx").Response(
+                200, json={"version": "0.3.2", "revision": "development"}
+            )
+        assert path != "/metrics" and not path.startswith("/api/v1/auctions?")
+        return response
+
+    monkeypatch.setattr(client, "request", legacy)
+    result = verify(ClientAdapter(client), "development", "operator", "student123")
+    assert result["observability_checked"] is False
+
+
+def test_release_rejects_empty_metrics(client, monkeypatch):
+    monkeypatch.setattr(client.app.state.metrics, "render", lambda: b"")
+    with pytest.raises(ReleaseError, match="Metrics check failed"):
+        verify(ClientAdapter(client), "development", "operator", "student123")
 
 
 def test_release_rejects_wrong_version(client):

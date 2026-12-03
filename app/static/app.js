@@ -309,6 +309,14 @@ document.querySelector("#lookup-form").addEventListener("submit", async (event) 
   );
 });
 
+document.querySelector("#auction-list-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const values = formValues(event.currentTarget);
+  const query = new URLSearchParams({ limit: values.limit, offset: values.offset });
+  if (values.status) query.set("status", values.status);
+  await submitOperation(event.submitter, "Список аукционов", () => api(`/api/v1/auctions?${query}`));
+});
+
 async function checkHealth() {
   const badge = document.querySelector("#health-badge");
   try {

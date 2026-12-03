@@ -106,6 +106,12 @@ def main():
                     "p.write_text(p.read_text().replace('return services.create_sale(database, data)', "
                     "'return {}'))\"\n"
                 )
+            if fault == "metrics":
+                text += (
+                    "RUN python -c \"from pathlib import Path; p=Path('app/observability.py'); "
+                    "p.write_text(p.read_text().replace('return generate_latest(self.registry)', "
+                    "'return b' + chr(39) + chr(39)))\"\n"
+                )
             text += "USER 10001:10001\n"
             if fault == "health":
                 text += 'CMD ["python", "-m", "http.server", "8000"]\n'
@@ -140,12 +146,20 @@ def main():
             b = build_fixture("b" * 40)
             health = build_fixture("c" * 40, "health")
             scenario = build_fixture("d" * 40, "scenario")
+            metrics = build_fixture("f" * 40, "metrics")
             exercise("first accepted release", tag=a)
             exercise(
                 "nonexistent tag",
                 tag="sha-" + "e" * 40,
                 success=False,
                 reason="docker pull failed",
+            )
+            unchanged("a" * 40)
+            exercise(
+                "healthy app but missing metrics",
+                tag=metrics,
+                success=False,
+                reason="Metrics check failed",
             )
             unchanged("a" * 40)
             config.write_text(

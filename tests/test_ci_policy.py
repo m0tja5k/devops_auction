@@ -47,6 +47,31 @@ def test_valid_ci_policy(policy_copy):
         ("pyproject.toml", "fail_under = 85", "fail_under = 20"),
         (".github/workflows/ci.yml", "needs: gate", "needs: build"),
         (".github/workflows/ci.yml", "if: always()", "if: success()"),
+        (
+            ".github/workflows/critical-review.yml",
+            "pull_request_review:",
+            "issue_comment:",
+        ),
+        (
+            ".github/workflows/critical-review.yml",
+            "pull-requests: read",
+            "pull-requests: write",
+        ),
+        (
+            ".github/workflows/critical-review.yml",
+            "pull_request.base.sha",
+            "pull_request.head.sha",
+        ),
+        (
+            ".github/workflows/critical-review.yml",
+            "run: python3 scripts/critical_review.py",
+            "run: echo accepted",
+        ),
+        (
+            ".github/workflows/critical-review.yml",
+            "name: critical-review",
+            "name: other-check",
+        ),
         (".github/workflows/cd.yml", "id: tailnet", "id: removed-network"),
         (".github/workflows/cd.yml", "id: tailnet", "id: tailnet\n        if: false"),
         (".github/workflows/cd.yml", "tags: tag:auction-ci", "tags: tag:admin"),

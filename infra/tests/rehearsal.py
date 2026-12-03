@@ -83,6 +83,12 @@ def main():
             "deploy_public_key": public_key,
             "secrets_directory": str(work / "credentials"),
             "ansible_ssh_common_args": f"-o UserKnownHostsFile={known_hosts}",
+            "node_exporter_address": "0.0.0.0",
+            "monitoring_source": "10.0.2.2/32",
+            "monitoring_receiver_source": "10.0.2.2/32",
+            "monitoring_receiver_url": "http://10.0.2.2:22090/api/v1/write",
+            "monitoring_test_node": "10.0.2.2:22021",
+            "monitoring_staging_node": "127.0.0.1:9100",
         }
         (work / "overrides.json").write_text(json.dumps(overrides))
         try:
@@ -165,10 +171,13 @@ def main():
                 console = (REPORTS / (environment + "-console.log")).open("w")
                 process = subprocess.Popen([
                     "qemu-system-x86_64", "-accel", acceleration,
-                    "-m", "1024", "-smp", "1", "-nographic", "-no-reboot",
+                    "-m", "1536" if environment == "staging" else "1024", "-smp", "1", "-nographic", "-no-reboot",
                     "-drive", f"file={disk},if=virtio,format=qcow2",
                     "-drive", f"file={seed},if=virtio,format=raw,readonly=on",
-                    "-netdev", f"user,id=network,hostfwd=tcp:127.0.0.1:{port}-:22",
+                    "-netdev", f"user,id=network,hostfwd=tcp:127.0.0.1:{port}-:22," + (
+                        "hostfwd=tcp:127.0.0.1:22021-:9100" if environment == "test"
+                        else "hostfwd=tcp:127.0.0.1:22090-:9090"
+                    ),
                     "-device", "virtio-net-pci,netdev=network",
                 ], stdin=subprocess.DEVNULL, stdout=console, stderr=subprocess.STDOUT)
                 machines.append((process, console))
@@ -287,6 +296,23 @@ def main():
             final = apply("final")
             if any(host["changed"] for host in final.values()):
                 raise RuntimeError("Repaired configuration is not idempotent")
+            # Exercise collection and remote write in the real two-guest
+            # topology, not just syntax of the provisioned files.
+            for attempt in range(24):
+                probe = json.loads(ssh("staging", "curl", "--fail", "--silent", "--get",
+                    "--data-urlencode", 'query=auction_database_ready',
+                    "http://127.0.0.1:9090/api/v1/query").stdout)
+                rows = probe["data"]["result"]
+                if {row["metric"]["environment"] for row in rows if row["value"][1] == "1"} == {"test", "staging"}:
+                    break
+                if attempt == 23:
+                    raise RuntimeError("Metrics from both application environments are required")
+                time.sleep(5)
+            results["application_metrics"] = {row["metric"]["environment"]: row["value"][1] for row in rows}
+            dashboard = json.loads(ssh("staging", "sudo", "-n", "cat", "/opt/auction-monitoring/grafana/dashboards/service.json").stdout)
+            if dashboard["uid"] != "auction-service" or len(dashboard["panels"]) < 12:
+                raise RuntimeError("Application dashboard provisioning failed")
+            ssh("staging", "curl", "--fail", "--silent", "http://127.0.0.1:3000/api/health")
             results["status"] = "passed"
             print("Two Debian environments, repeat run and drift repair: passed")
         finally:

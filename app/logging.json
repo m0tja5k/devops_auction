@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "disable_existing_loggers": false,
+  "formatters": {"json": {"()": "app.observability.JsonFormatter"}},
+  "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "json", "stream": "ext://sys.stdout"}},
+  "root": {"level": "INFO", "handlers": ["console"]},
+  "loggers": {
+    "auction": {"level": "INFO", "handlers": ["console"], "propagate": false},
+    "uvicorn": {"level": "INFO", "handlers": ["console"], "propagate": false},
+    "uvicorn.error": {"level": "INFO"},
+    "uvicorn.access": {"level": "CRITICAL", "handlers": [], "propagate": false}
+  }
+}

@@ -108,6 +108,40 @@ def check(root=Path("."), base=None):
             or infrastructure.get("permissions") != {"contents": "read"}
         ):
             errors.append("Infrastructure syntax, lint and rehearsal must be mandatory")
+    review_path = root / ".github/workflows/critical-review.yml"
+    if not review_path.exists():
+        errors.append("Critical review workflow missing")
+    else:
+        review = yaml.safe_load(review_path.read_text())
+        events = review.get("on", review.get(True, {}))
+        expected_events = {
+            "pull_request": {
+                "types": ["opened", "synchronize", "reopened", "ready_for_review"]
+            },
+            "pull_request_review": {"types": ["submitted", "edited", "dismissed"]},
+        }
+        job = review.get("jobs", {}).get("review", {})
+        steps = job.get("steps", [])
+        if (
+            events != expected_events
+            or review.get("permissions")
+            != {"contents": "read", "pull-requests": "read"}
+            or set(review.get("jobs", {})) != {"review"}
+            or job.get("name") != "critical-review"
+            or "if" in job
+            or len(steps) != 2
+            or steps[0].get("with")
+            != {
+                "ref": "${{ github.event.pull_request.base.sha }}",
+                "persist-credentials": False,
+            }
+            or steps[1].get("run") != "python3 scripts/critical_review.py"
+            or steps[1].get("env") != {"GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}
+            or any("if" in step for step in steps)
+        ):
+            errors.append(
+                "Critical review must use read-only PR events and execute only trusted base code"
+            )
     cd_path = root / ".github/workflows/cd.yml"
     if not cd_path.exists():
         errors.append("CD workflow missing")

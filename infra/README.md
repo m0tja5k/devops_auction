@@ -168,3 +168,22 @@ CODEOWNERS и `critical-review`. Требуется согласование д�
 не проходит при ошибке или пропуске проверки. Отдельное изменение настроек
 защиты main не требуется. Обход защиты, прямой push и отключение проверок для
 принятия изменения запрещены.
+## Мониторинг ЛР8
+
+Роль `monitoring` устанавливает Prometheus Agent на test и Prometheus/Grafana
+на staging. Приложение остаётся на loopback:18000. Агент передаёт данные через
+remote write на staging:9090; firewall разрешает этот порт только test.
+Grafana слушает 127.0.0.1:3000. Конфигурация проверяется до активации через
+promtool и `docker compose config --quiet`, изменения применяются handlers.
+Существующие volumes и UID источника `auction-prometheus` сохраняются.
+
+Параметры находятся в `roles/monitoring/defaults/main.yml` и inventory.
+Пароль Grafana хранится в `secrets_directory/grafana.password` на контроллере;
+на staging он подключается отдельным файлом mode 0400. Пароль не хранится в Git.
+Панели: `auction-hosts`, `auction-service`. Правила оповещений —
+`roles/monitoring/files/alerts.yml`. Диагностика: [runbook](../docs/lr8-runbook.md).
+
+Репетиция CI поднимает обе части мониторинга в двух одноразовых Debian-ВМ,
+проверяет метрики БД обоих приложений, Grafana и повтор Ansible с changed=0.
+Тестовые перенаправления 22021/22090 слушают только loopback runner;
+они нужны для связи изолированных сетей QEMU и не применяются к рабочим ВМ.

@@ -1,0 +1,27 @@
+rule_files:
+  - /etc/prometheus/alerts.yml
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'auction_database_ready{job="auction-app",environment="test",host="auction-test",instance="auction-test"}'
+        values: '1 0 0 0 0 1 1'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: AuctionDatabaseUnavailable
+        exp_alerts: []
+      - eval_time: 45s
+        alertname: AuctionDatabaseUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: auction-app
+              environment: test
+              host: auction-test
+              instance: auction-test
+              severity: critical
+            exp_annotations:
+              summary: Database unavailable on auction-test
+              runbook: docs/lr8-runbook.md
+      - eval_time: 75s
+        alertname: AuctionDatabaseUnavailable
+        exp_alerts: []

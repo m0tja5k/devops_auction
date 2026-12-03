@@ -16,6 +16,9 @@ iptables -w -A AUCTION-INPUT -p icmp -j ACCEPT
 iptables -w -A AUCTION-INPUT -s {{ source | quote }} -p tcp --dport 22 -j ACCEPT
 {% endfor %}
 iptables -w -A AUCTION-INPUT -s {{ monitoring_source | quote }} -p tcp --dport 9100 -j ACCEPT
+{% if environment_name == 'staging' %}
+iptables -w -A AUCTION-INPUT -s {{ monitoring_receiver_source | quote }} -p tcp --dport 9090 -j ACCEPT
+{% endif %}
 iptables -w -A AUCTION-INPUT -j DROP
 ip6tables -w -A AUCTION-INPUT -p ipv6-icmp -j ACCEPT
 ip6tables -w -A AUCTION-INPUT -j DROP

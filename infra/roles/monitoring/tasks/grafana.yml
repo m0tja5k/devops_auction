@@ -1,0 +1,82 @@
+---
+- name: Create Grafana configuration directories
+  ansible.builtin.file:
+    path: "{{ monitoring_root }}/grafana/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop:
+    - provisioning
+    - provisioning/datasources
+    - provisioning/dashboards
+    - dashboards
+
+- name: Create restricted monitoring secret directory
+  ansible.builtin.file:
+    path: "{{ monitoring_root }}/secrets"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Store Grafana password outside infrastructure source
+  ansible.builtin.copy:
+    content: "{{ lookup('ansible.builtin.password', secrets_directory ~ '/grafana.password', length=32, chars=['ascii_letters', 'digits']) }}"
+    dest: "{{ monitoring_root }}/secrets/grafana_admin_password"
+    owner: '472'
+    group: '472'
+    mode: '0400'
+  no_log: true
+  notify: Restart monitoring stack
+
+- name: Provision Grafana data source
+  ansible.builtin.copy:
+    content: |
+      apiVersion: 1
+      datasources:
+        - name: Auction Prometheus
+          uid: auction-prometheus
+          version: 1
+          type: prometheus
+          access: proxy
+          url: http://127.0.0.1:9090
+          isDefault: true
+          editable: false
+    dest: "{{ monitoring_root }}/grafana/provisioning/datasources/prometheus.yml"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart monitoring stack
+
+- name: Provision Grafana dashboard provider
+  ansible.builtin.copy:
+    content: |
+      apiVersion: 1
+      providers:
+        - name: Auction laboratory
+          orgId: 1
+          folder: Auction
+          type: file
+          disableDeletion: true
+          updateIntervalSeconds: 15
+          options:
+            path: /var/lib/grafana/dashboards
+    dest: "{{ monitoring_root }}/grafana/provisioning/dashboards/auction.yml"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart monitoring stack
+
+- name: Install host and application dashboards
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ monitoring_root }}/grafana/dashboards/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+    validate: python3 -m json.tool %s
+  loop:
+    - hosts.json
+    - service.json
+  notify: Restart monitoring stack

@@ -1,0 +1,8 @@
+---
+monitoring_server: "{{ environment_name == 'staging' }}"
+monitoring_root: "{{ '/opt/auction-monitoring' if monitoring_server else '/opt/auction-agent' }}"
+monitoring_prometheus_image: prom/prometheus:v3.16.0
+monitoring_grafana_image: grafana/grafana:13.3.1
+monitoring_receiver_url: "http://{{ hostvars['auction-staging'].ansible_host }}:9090/api/v1/write"
+monitoring_test_node: "{{ hostvars['auction-test'].ansible_host }}:9100"
+monitoring_staging_node: "{{ hostvars['auction-staging'].ansible_host }}:9100"

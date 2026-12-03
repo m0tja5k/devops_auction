@@ -1,16 +1,23 @@
 name: Critical file review
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
 permissions:
   contents: read
   pull-requests: read
+concurrency:
+  group: critical-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   review:
     name: critical-review
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # Native branch protection requires CODEOWNER approval and dismisses stale
+      # reviews, including changes to this workflow. The token is read-only.
       # Only trusted base code is checked out. No PR dependency installation,
       # checkout of head, build, caches, artifacts, or execution of PR code.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
