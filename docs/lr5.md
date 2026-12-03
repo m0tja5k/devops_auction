@@ -108,12 +108,15 @@ workflow и самому CODEOWNERS. Сейчас указан реальный 
 CODEOWNERS (например преподаватель/напарник). Не следует выдумывать аккаунт,
 отключать обязательные approvals или использовать admin bypass для демонстрации.
 
-Дополнительный workflow `critical-review.yml` работает на pull_request_target:
-он читает только код доверенной base-ветки и метаданные PR через API. Код PR,
-его зависимости, Dockerfile и artifacts в этом workflow НЕ выполняются.
+Дополнительный workflow `critical-review.yml` работает на `pull_request` и
+`pull_request_review` с токеном только для чтения. Он читает код доверенной
+base-ветки и метаданные PR через API. Код PR, его зависимости, Dockerfile и
+artifacts в этом workflow не выполняются. Настройки GitHub отдельно требуют
+CODEOWNER approval и сбрасывают устаревшие согласования, в том числе при
+изменении самого workflow. Политика разрешения `pull_request_target` не нужна.
 При изменении критического файла требуется approval независимого владельца
-из CODEOWNERS для текущего head SHA. После review нужно повторно запустить
-этот workflow через Re-run jobs; новый push требует нового approval.
+из CODEOWNERS для текущего head SHA. Отправка или отзыв review автоматически
+запускает проверку. Новый push требует нового approval.
 
 При первоначальном внедрении workflow ещё отсутствует в main: независимый
 барьер начинает работать только после принятия этой конфигурации в main.
