@@ -142,6 +142,16 @@ def check(root=Path("."), base=None):
             errors.append(
                 "Critical review must use read-only PR events and execute only trusted base code"
             )
+    container_check = root / "scripts/container_smoke.sh"
+    if (
+        not container_check.exists()
+        or 'docker exec -i "$container" python - < scripts/check_database_permissions.py'
+        not in container_check.read_text()
+        or not (root / "scripts/check_database_permissions.py").is_file()
+    ):
+        errors.append(
+            "Container acceptance must exercise and recover from unreadable SQLite"
+        )
     cd_path = root / ".github/workflows/cd.yml"
     if not cd_path.exists():
         errors.append("CD workflow missing")

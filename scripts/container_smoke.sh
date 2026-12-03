@@ -29,3 +29,5 @@ else:
     raise SystemExit("Container did not become ready")
 ' > reports/container-smoke.txt
 cat reports/container-smoke.txt
+docker exec -i "$container" python - < scripts/check_database_permissions.py > reports/container-permissions.json
+cat reports/container-permissions.json

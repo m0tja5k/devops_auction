@@ -238,6 +238,7 @@ from app.schemas import AuthCredentials
 with connect('/data/auctions.db') as c:
     if registration_is_open(c):
         register_first_user(c, AuthCredentials(username=os.environ['SMOKE_USERNAME'], password=os.environ['SMOKE_PASSWORD']))
+os.chmod('/data/auctions.db', 0o600)
 """,
             )
             stage = "start"

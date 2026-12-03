@@ -22,6 +22,8 @@ def policy_copy(tmp_path):
         ".github/workflows/critical-review.yml",
         ".github/workflows/cd.yml",
         ".github/workflows/infrastructure.yml",
+        "scripts/container_smoke.sh",
+        "scripts/check_database_permissions.py",
     ):
         destination = tmp_path / name
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -47,6 +49,11 @@ def test_valid_ci_policy(policy_copy):
         ("pyproject.toml", "fail_under = 85", "fail_under = 20"),
         (".github/workflows/ci.yml", "needs: gate", "needs: build"),
         (".github/workflows/ci.yml", "if: always()", "if: success()"),
+        (
+            "scripts/container_smoke.sh",
+            'docker exec -i "$container" python - < scripts/check_database_permissions.py',
+            "echo omitted",
+        ),
         (
             ".github/workflows/critical-review.yml",
             "pull_request_review:",
