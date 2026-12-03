@@ -82,6 +82,12 @@ def main():
             assert current()["sha"] == sha, "Failed release changed accepted revision"
             state = json.loads(docker("inspect", current()["container"]))[0]["State"]
             assert state["Running"], "Previous release was not restored"
+            mode = docker(
+                "exec", current()["container"], "stat", "-c", "%a", "/data/auctions.db"
+            )
+            assert mode.strip() == "600", (
+                "Delivery must preserve private SQLite permissions"
+            )
             # Separate HTTP check verifies recovery, not merely the recorded state.
             import urllib.request
 
