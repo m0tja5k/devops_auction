@@ -57,6 +57,8 @@
       - --network
       - none
       - --read-only
+      - --tmpfs
+      - /tmp:rw,noexec,nosuid,size=32m
       - --cap-drop
       - ALL
       - --security-opt
