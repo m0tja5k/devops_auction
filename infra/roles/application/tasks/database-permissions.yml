@@ -1,0 +1,40 @@
+---
+- name: Locate the accepted database volume
+  ansible.builtin.set_fact:
+    application_data_mounts: >-
+      {{ (application_container.stdout | from_json)[0].Mounts
+          | selectattr('Destination', 'equalto', '/data') | list }}
+
+- name: Require a local named database volume
+  ansible.builtin.assert:
+    that:
+      - application_data_mounts | length == 1
+      - application_data_mounts[0].Type == 'volume'
+      - application_data_mounts[0].Driver == 'local'
+      - application_data_mounts[0].Name is match('^auction-[a-zA-Z0-9._-]+$')
+      - application_data_mounts[0].Source is match('^/[^\r\n]+/_data$')
+
+- name: Inspect the existing SQLite file without following links
+  ansible.builtin.stat:
+    path: "{{ application_data_mounts[0].Source }}/auctions.db"
+    follow: false
+    get_checksum: false
+    get_mime: false
+  register: application_database_file
+
+- name: Refuse to replace a missing or unexpected database file
+  ansible.builtin.assert:
+    that:
+      - application_database_file.stat.exists
+      - application_database_file.stat.isreg
+      - not application_database_file.stat.islnk
+    fail_msg: Restore the accepted database from backup before starting the application.
+
+- name: Maintain least-privilege SQLite ownership and permissions
+  ansible.builtin.file:
+    path: "{{ application_data_mounts[0].Source }}/auctions.db"
+    owner: '10001'
+    group: '10001'
+    mode: '0600'
+    state: file
+    follow: false

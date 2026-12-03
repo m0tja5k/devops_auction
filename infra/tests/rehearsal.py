@@ -296,6 +296,42 @@ def main():
             final = apply("final")
             if any(host["changed"] for host in final.values()):
                 raise RuntimeError("Repaired configuration is not idempotent")
+            database_state = json.loads(ssh(
+                "test", "sudo", "-n", "cat", "/opt/auction-test/state.json",
+            ).stdout)["current"]
+            container = database_state["container"]
+            restarts = ssh(
+                "test", "sudo", "-n", "docker", "inspect", "--format",
+                "{{.RestartCount}}", container,
+            ).stdout
+            ssh("test", "sudo", "-n", "docker", "exec", container,
+                "chmod", "000", "/data/auctions.db")
+            unavailable = ssh(
+                "test", "curl", "--silent", "--output", "/dev/null",
+                "--write-out", "%{http_code}", "http://127.0.0.1:18000/ready",
+            ).stdout
+            if unavailable != "503":
+                raise RuntimeError("Unreadable SQLite must fail readiness before repair")
+            repaired = apply("repair-database-permissions")
+            if repaired["auction-test"]["changed"] == 0 or repaired["auction-staging"]["changed"]:
+                raise RuntimeError("Database permission repair must affect only test")
+            mode = ssh(
+                "test", "sudo", "-n", "docker", "exec", container,
+                "stat", "-c", "%a", "/data/auctions.db",
+            ).stdout.strip()
+            after = json.loads(ssh(
+                "test", "sudo", "-n", "cat", "/opt/auction-test/state.json",
+            ).stdout)["current"]
+            after_restarts = ssh(
+                "test", "sudo", "-n", "docker", "inspect", "--format",
+                "{{.RestartCount}}", container,
+            ).stdout
+            if mode != "600" or after != database_state or after_restarts != restarts:
+                raise RuntimeError("Permission repair must preserve the accepted release without restarting it")
+            repeat_permissions = apply("repeat-database-permissions")
+            if any(host["changed"] for host in repeat_permissions.values()):
+                raise RuntimeError("Database permission repair must be idempotent")
+            results["database_permissions_repaired_without_restart"] = True
             # Exercise collection and remote write in the real two-guest
             # topology, not just syntax of the provisioned files.
             for attempt in range(24):

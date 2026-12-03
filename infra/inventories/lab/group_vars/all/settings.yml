@@ -15,7 +15,7 @@ node_exporter_address: "{{ ansible_host }}"
 docker_daemon_overrides: {}
 application_repository: ghcr.io/m0tja5k/devops_auction
 application_bootstrap_repository: ghcr.io/m0tja5k/devops_auction
-application_revision: eaaa0165a1965f71799030c2400adba4e6070f1e
+application_revision: 7ea001485aacec8dcdebe276760227523c397538
 application_upgrade: false
 application_port: 18000
 application_session_hours: 8

@@ -125,6 +125,9 @@
   register: application_container
   changed_when: false
 
+- name: Enforce database permissions before application startup
+  ansible.builtin.include_tasks: database-permissions.yml
+
 - name: Start a stopped application container
   ansible.builtin.command:
     argv:
